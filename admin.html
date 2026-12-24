@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Mental Design Panel</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#070A1F;color:#fff;font:16px/1.5 system-ui,sans-serif;padding:16px;max-width:960px;margin:auto}
+section,form{background:#0B1030;border-radius:16px;padding:20px;margin-bottom:14px}
+h2{font-weight:400;color:#E8C987;margin-bottom:10px}
+input,select,button{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #33407a;background:#070A1F;color:#fff;margin:4px 0;max-width:100%}
+button{background:#E8C987;color:#070A1F;border:0;cursor:pointer}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.satir{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-top:1px solid #222c5c;padding:10px 0}
+.satir img{width:72px;height:72px;object-fit:cover;border-radius:8px}.satir span{flex:1;min-width:140px}
+iframe{width:100%;height:70vh;border:1px solid #33407a;border-radius:12px;background:#070A1F}
+[hidden]{display:none!important}
+</style></head><body>
+<form id="giris"><h2>Yetkili girişi</h2>
+<input id="ku" placeholder="Kullanıcı adı" autocomplete="username" required>
+<input id="si" type="password" placeholder="Şifre" autocomplete="current-password" required>
+<button>Giriş yap</button></form>
+<p id="mesaj" role="status"></p>
+<div id="panel" hidden>
+<nav><button data-s="ozet">Genel bakış</button><button data-s="ekle">Fotoğraf ekle</button><button data-s="liste">Fotoğraflar</button><button data-s="onizleme">Önizleme</button><button data-s="yetki" class="kur">Yetkililer</button><button id="cikis">Çıkış</button></nav>
+<section id="ozet"><h2 id="selam"></h2><p id="sayilar"></p></section>
+<form id="ekle"><h2>Fotoğraf ekle</h2>
+<input id="dosya" type="file" accept="image/jpeg,image/png,image/webp" required>
+<input id="baslik" placeholder="Başlık" maxlength="80" required>
+<select id="kat"><option value="3d">3D ürünler</option><option value="uygulama">Uygulamalar</option></select>
+<button>Taslak olarak kaydet</button></form>
+<section id="liste"><h2>Fotoğraflar</h2><div id="fotolar"></div></section>
+<section id="onizleme"><h2>Önizleme</h2><p>Taslaklar dahil site böyle görünecek. Ziyaretçiler taslakları görmez.</p><iframe id="cerceve" title="Site önizlemesi"></iframe><button id="hepsi" class="kur">Tüm taslakları onayla ve yayınla</button></section>
+<section id="yetki"><form id="ver"><h2>Yetki ver</h2>
+<input id="yk" placeholder="Kullanıcı adı (harf, rakam)" pattern="[A-Za-z0-9._\-]{3,20}" required>
+<input id="ys" type="password" placeholder="Şifre (en az 8)" minlength="8" autocomplete="new-password" required>
+<button>Yetki ver</button></form><h2>Yetkililer</h2><div id="kisiler"></div></section>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="ayar.js"></script>
+<script>
+const db=supabase.createClient(SB_URL,SB_KEY);
+const $=id=>document.getElementById(id), de=t=>$("mesaj").textContent=t;
+let ben=null;
+const tamam=({data,error})=>{if(error){de("Hata: "+error.message);throw error}return data};
+const url=y=>db.storage.from("fotolar").getPublicUrl(y).data.publicUrl;
+function goster(s){["ozet","ekle","liste","onizleme","yetki"].forEach(i=>$(i).hidden=i!==s);
+  if(s==="onizleme")$("cerceve").src="index.html?onizleme=1&t="+Date.now();}
+function satir(kutu,yazi,dugmeler,resim){const d=document.createElement("div");d.className="satir";
+  if(resim){const i=new Image();i.src=resim;i.alt="";d.append(i)}
+  const s=document.createElement("span");s.textContent=yazi;d.append(s);
+  dugmeler.forEach(([ad,is])=>{const b=document.createElement("button");b.textContent=ad;b.onclick=async()=>{await is();yenile()};d.append(b)});
+  $(kutu).append(d)}
+async function yenile(){
+  const f=tamam(await db.from("fotolar").select().order("id",{ascending:false}));
+  $("sayilar").textContent=`Yayında: ${f.filter(x=>x.yayinda).length} · Onay bekleyen: ${f.filter(x=>!x.yayinda).length}`;
+  $("fotolar").textContent="";
+  f.forEach(x=>satir("fotolar",`${x.baslik} (${x.kategori}) · ${x.yayinda?"Yayında":"Onay bekliyor"}`,ben.kurucu?[
+    [x.yayinda?"Yayından kaldır":"Onayla",async()=>tamam(await db.from("fotolar").update({yayinda:!x.yayinda}).eq("id",x.id))],
+    ["Başlığı değiştir",async()=>{const t=prompt("Yeni başlık",x.baslik);if(t)tamam(await db.from("fotolar").update({baslik:t}).eq("id",x.id))}],
+    ["Sil",async()=>{if(confirm("Silinsin mi?")){tamam(await db.from("fotolar").delete().eq("id",x.id));await db.storage.from("fotolar").remove([x.yol])}}]
+  ]:[],url(x.yol)));
+  if(!ben.kurucu)return;
+  $("kisiler").textContent="";
+  tamam(await db.from("yetkililer").select()).forEach(k=>satir("kisiler",k.kullanici+(k.kurucu?" (Kurucu)":""),k.kurucu?[]:[
+    ["Yetkiyi kaldır",async()=>{if(confirm(k.kullanici+" yetkisi kaldırılsın mı?"))tamam(await db.from("yetkililer").delete().eq("id",k.id))}]]));
+}
+async function ac(){
+  const {data:{session}}=await db.auth.getSession(); if(!session)return;
+  const {data}=await db.from("yetkililer").select().eq("id",session.user.id).maybeSingle();
+  if(!data){await db.auth.signOut();return de("Bu hesabın yetkisi yok.")}
+  ben=data;$("giris").hidden=true;$("panel").hidden=false;
+  $("selam").textContent=`Hoş geldin, ${ben.kullanici} · ${ben.kurucu?"Kurucu":"Yetkili"}`;
+  document.querySelectorAll(".kur").forEach(e=>e.hidden=!ben.kurucu);
+  goster("ozet");yenile();
+}
+$("giris").onsubmit=async e=>{e.preventDefault();de("");
+  const {error}=await db.auth.signInWithPassword({email:eposta($("ku").value),password:$("si").value});
+  error?de("Kullanıcı adı veya şifre hatalı."):ac()};
+document.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>goster(b.dataset.s));
+$("cikis").onclick=async()=>{await db.auth.signOut();location.reload()};
+$("ekle").onsubmit=async e=>{e.preventDefault();const d=$("dosya").files[0];
+  if(d.size>5e6)return de("Fotoğraf 5 MB'den küçük olmalı.");
+  de("Yükleniyor…");const yol=crypto.randomUUID()+"."+d.type.split("/")[1];
+  tamam(await db.storage.from("fotolar").upload(yol,d));
+  tamam(await db.from("fotolar").insert({baslik:$("baslik").value,kategori:$("kat").value,yol}));
+  e.target.reset();de("Taslak kaydedildi. Kurucu onaylayınca yayınlanır.");yenile()};
+$("hepsi").onclick=async()=>{if(!confirm("Tüm taslaklar yayınlansın mı?"))return;
+  tamam(await db.from("fotolar").update({yayinda:true}).eq("yayinda",false));goster("onizleme");yenile()};
+$("ver").onsubmit=async e=>{e.preventDefault();
+  const gecici=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false,storageKey:"gecici"}});
+  const r=await gecici.auth.signUp({email:eposta($("yk").value),password:$("ys").value});
+  if(r.error||!r.data.user)return de("Hesap açılamadı. Bu ad daha önce kullanılmış olabilir.");
+  tamam(await db.from("yetkililer").insert({id:r.data.user.id,kullanici:$("yk").value}));
+  e.target.reset();de("Yetki verildi.");yenile()};
+ac();
+</script></body></html>
